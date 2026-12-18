@@ -21,9 +21,82 @@ function genDues(lease,rule){let cursor=rule.firstDueDate,anchor=Number(cursor.s
 function openPropertyForm(id){let p=data.properties.find(x=>x.id===id)||{};openModal(id?"编辑房屋":"新增房屋",`<form id="propertyForm"><label>房屋名称 / 地址 *</label><input name="name" required value="${esc(p.name||"")}" placeholder="例如：A区1栋1201室"><div class="form-grid"><div><label>面积（㎡）</label><input name="area" type="number" step="0.1" value="${p.area||""}"></div><div><label>户型</label><input name="layout" value="${esc(p.layout||"")}" placeholder="例如：三室两厅"></div></div><label>备注</label><textarea name="note">${esc(p.note||"")}</textarea><div class="actions"><button>保存</button>${id?`<button type="button" class="danger" onclick="deleteProperty('${id}')">删除</button>`:""}</div></form>`);
 $("propertyForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target),obj={id:id||uid(),name:f.get("name").trim(),area:Number(f.get("area")||0),layout:f.get("layout"),note:f.get("note"),updatedAt:new Date().toISOString()};if(id)Object.assign(p,obj);else data.properties.push(obj);closeModal();await save(id?"修改房屋":"新增房屋")}}
 function deleteProperty(id){if(data.leases.some(l=>l.propertyId===id)){alert("该房屋已有租约，请先处理租约后再删除。");return}if(confirm("确定删除这套房屋？")){data.properties=data.properties.filter(p=>p.id!==id);closeModal();save("删除房屋")}}
-function openLeaseForm(id, presetPropertyId=null){if(!data.properties.length){alert("请先新增房屋。");showPage("properties");return}let l=data.leases.find(x=>x.id===id)||{};let selectedPropertyId=l.propertyId||presetPropertyId||data.properties[0].id;openModal(id?"编辑租约基本信息":"新增租约",`<form id="leaseForm"><label>所属房屋 *</label><select name="propertyId" required>${data.properties.map(p=>`<option value="${p.id}" ${selectedPropertyId===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select><label>租客姓名 *</label><input name="tenant" required value="${esc(l.tenantName||"")}"><label>联系电话</label><input name="phone" type="tel" value="${esc(l.phone||"")}"><div class="form-grid"><div><label>租约开始 *</label><input name="startDate" type="date" required ${id?"readonly":""} value="${l.startDate||today()}"></div><div><label>租约结束 *</label><input name="endDate" type="date" required ${id?"readonly":""} value="${l.endDate||addMonths(today(),12)}"></div><div><label>每期租金（元）*</label><input name="rent" type="number" min="0.01" step="0.01" required ${id?"readonly":""} value="${l.rent?yuan(l.rent):""}"></div><div><label>押金（元）</label><input name="deposit" type="number" min="0" step="0.01" ${id?"readonly":""} value="${l.deposit?yuan(l.deposit):"0"}"></div><div><label>付款周期</label><select name="cycle" ${id?"disabled":""}><option value="1">每月</option><option value="2">每2个月</option><option value="3">每3个月</option><option value="6">每6个月</option><option value="12">每12个月</option></select></div><div><label>首次应收日期</label><input name="firstDueDate" type="date" ${id?"readonly":""} value="${l.firstDueDate||l.startDate||today()}"></div></div><label>备注</label><textarea name="note">${esc(l.note||"")}</textarea>${id?'<div class="notice">当前测试版编辑租约时只允许修改租客姓名、电话和备注。租金、周期和合同日期暂时锁定，避免误改历史应收；永久修改付款规则将在后续版本完善。</div>':""}<div class="actions"><button>${id?"保存租约信息":"保存租约并生成应收"}</button></div></form>`);
-$("leaseForm").elements.cycle.value=String(l.cycle||1);
-$("leaseForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target);if(id){let old=data.leases.find(x=>x.id===id);old.propertyId=f.get("propertyId");old.tenantName=f.get("tenant").trim();old.phone=f.get("phone");old.note=f.get("note");closeModal();await save("修改租约基本信息");return}let start=f.get("startDate"),end=f.get("endDate");if(end<start){alert("租约结束日期不能早于开始日期");return}let obj={id:uid(),propertyId:f.get("propertyId"),tenantName:f.get("tenant").trim(),phone:f.get("phone"),startDate:start,endDate:end,rent:Math.round(Number(f.get("rent"))*100),deposit:Math.round(Number(f.get("deposit")||0)*100),cycle:Number(f.get("cycle")),firstDueDate:f.get("firstDueDate")||start,note:f.get("note"),status:"active"};data.leases.push(obj);let rule={id:uid(),leaseId:obj.id,cycle:obj.cycle,amount:obj.rent,firstDueDate:obj.firstDueDate};data.rules.push(rule);genDues(obj,rule);closeModal();await save("新增租约")}}
+function openLeaseForm(id, presetPropertyId=null){
+  if(!data.properties.length){alert("请先新增房屋。");showPage("properties");return}
+  let l=data.leases.find(x=>x.id===id)||{};
+  let selectedPropertyId=l.propertyId||presetPropertyId||data.properties[0].id;
+  openModal(id?"编辑租约":"新增租约",`<form id="leaseForm">
+    <label>所属房屋 *</label>
+    <select name="propertyId" required>${data.properties.map(p=>`<option value="${p.id}" ${selectedPropertyId===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
+    <label>租客姓名 *</label><input name="tenant" required value="${esc(l.tenantName||"")}">
+    <label>联系电话</label><input name="phone" type="tel" value="${esc(l.phone||"")}">
+    <div class="form-grid">
+      <div><label>租约开始 *</label><input name="startDate" type="date" required value="${l.startDate||today()}"></div>
+      <div><label>租约结束 *</label><input name="endDate" type="date" required value="${l.endDate||addMonths(today(),12)}"></div>
+      <div><label>每期租金（元）*</label><input name="rent" type="number" min="0.01" step="0.01" required value="${l.rent?yuan(l.rent):""}"></div>
+      <div><label>押金（元）</label><input name="deposit" type="number" min="0" step="0.01" value="${l.deposit?yuan(l.deposit):"0"}"></div>
+      <div><label>付款周期</label><select name="cycle"><option value="1">每月</option><option value="2">每2个月</option><option value="3">每3个月</option><option value="6">每6个月</option><option value="12">每12个月</option></select></div>
+      <div><label>首次应收日期</label><input name="firstDueDate" type="date" required value="${l.firstDueDate||l.startDate||today()}"></div>
+    </div>
+    <label>备注</label><textarea name="note">${esc(l.note||"")}</textarea>
+    ${id?'<div class="notice">保存修改后：已收款、部分收款和历史应收记录保留；尚未收款的未来应收计划会按新租金、周期和日期重新生成。旧付款规则保留作历史追溯。</div>':""}
+    <div class="actions"><button>${id?"保存租约修改":"保存租约并生成应收"}</button>${id?`<button type="button" class="danger" onclick="deleteLease('${id}')">删除租约</button>`:""}</div>
+  </form>`);
+  $("leaseForm").elements.cycle.value=String(l.cycle||1);
+  $("leaseForm").onsubmit=async e=>{
+    e.preventDefault();
+    let f=new FormData(e.target), start=f.get("startDate"), end=f.get("endDate"),
+      firstDue=f.get("firstDueDate")||start, cycle=Number(f.get("cycle")),
+      rent=Math.round(Number(f.get("rent"))*100);
+    if(end<start){alert("租约结束日期不能早于开始日期");return}
+    if(firstDue<start){alert("首次应收日期不能早于租约开始日期");return}
+    if(!Number.isFinite(rent)||rent<=0){alert("请输入有效的租金金额");return}
+    const obj={propertyId:f.get("propertyId"),tenantName:f.get("tenant").trim(),phone:f.get("phone"),
+      startDate:start,endDate:end,rent,deposit:Math.round(Number(f.get("deposit")||0)*100),
+      cycle,firstDueDate:firstDue,note:f.get("note"),status:"active"};
+    if(id){
+      let old=data.leases.find(x=>x.id===id);
+      if(!old){alert("找不到这份租约，可能已被删除。");return}
+      const oldRule=data.rules.filter(r=>r.leaseId===id).slice(-1)[0];
+      const financialChanged=!oldRule||oldRule.cycle!==cycle||oldRule.amount!==rent||oldRule.firstDueDate!==firstDue||
+        old.startDate!==start||old.endDate!==end;
+      Object.assign(old,obj);
+      if(financialChanged){
+        // Keep every historical/paid/partially-paid due. Remove only future dues with no linked receipt.
+        data.dues=data.dues.filter(d=>{
+          if(d.leaseId!==id)return true;
+          const hasReceipt=data.transactions.some(t=>t.dueId===d.id);
+          return hasReceipt || d.dueDate<today();
+        });
+        // Close the previous rule for history, then append a new rule version.
+        if(oldRule)oldRule.effectiveUntil=today();
+        const rule={id:uid(),leaseId:id,cycle,amount:rent,firstDueDate:firstDue,effectiveFrom:today()};
+        data.rules.push(rule);
+        genDues(old,rule);
+      }
+      closeModal();await save("修改租约及付款规则");return;
+    }
+    const objNew={id:uid(),...obj};
+    data.leases.push(objNew);
+    const rule={id:uid(),leaseId:objNew.id,cycle,amount:rent,firstDueDate:firstDue,effectiveFrom:today()};
+    data.rules.push(rule);genDues(objNew,rule);
+    closeModal();await save("新增租约");
+  };
+}
+function deleteLease(id){
+  const lease=data.leases.find(l=>l.id===id);
+  if(!lease)return;
+  const dues=data.dues.filter(d=>d.leaseId===id);
+  const dueIds=new Set(dues.map(d=>d.id));
+  const txCount=data.transactions.filter(t=>dueIds.has(t.dueId)).length;
+  const message=`确定删除租客「${lease.tenantName}」的这份租约？\n\n将同时删除：${dues.length} 条应收记录、${txCount} 笔收款流水及相关付款规则。\n\n此操作无法撤销。若只是提前退租或到期不续租，建议取消并修改合同结束日期，以保留历史。`;
+  if(!confirm(message))return;
+  data.transactions=data.transactions.filter(t=>!dueIds.has(t.dueId));
+  data.dues=data.dues.filter(d=>d.leaseId!==id);
+  data.rules=data.rules.filter(r=>r.leaseId!==id);
+  data.leases=data.leases.filter(l=>l.id!==id);
+  closeModal();save("删除租约及关联记录");
+}
 function openPaymentForm(dueId){let due=data.dues.find(d=>d.id===dueId);let open=data.dues.filter(d=>dueState(d).remain>0);if(!open.length){alert("目前没有待收款项。");return}openModal("登记收款",`<form id="payForm"><label>对应应收款 *</label><select name="dueId">${open.map(d=>`<option value="${d.id}" ${d.id===dueId?"selected":""}>${esc(propName(data.leases.find(l=>l.id===d.leaseId)?.propertyId))} · ${esc(data.leases.find(l=>l.id===d.leaseId)?.tenantName||"")} · ${dateText(d.dueDate)} · 剩余 ${money(dueState(d).remain)}</option>`).join("")}</select><label>本次到账金额（元）*</label><input name="amount" type="number" min="0.01" step="0.01" required><label>到账日期</label><input name="date" type="date" value="${today()}"><label>备注</label><textarea name="note"></textarea><div class="actions"><button>确认收款</button></div></form>`);
 $("payForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target),amt=Math.round(Number(f.get("amount"))*100);if(amt<=0)return;data.transactions.push({id:uid(),dueId:f.get("dueId"),amount:amt,date:f.get("date"),note:f.get("note")});closeModal();await save("登记收款")}}
 function adjustDue(id){let d=data.dues.find(x=>x.id===id);openModal("临时调整本期应收",`<form id="adjustForm"><label>新的应收日期</label><input name="date" type="date" value="${d.dueDate}"><label>新的应收金额（元）</label><input name="amount" type="number" min="0.01" step="0.01" value="${yuan(d.amount)}"><label>备注</label><textarea name="note">${esc(d.note||"")}</textarea><div class="actions"><button>保存本期调整</button></div></form>`);$("adjustForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target);d.dueDate=f.get("date");d.amount=Math.round(Number(f.get("amount"))*100);d.note=f.get("note");closeModal();await save("临时调整应收")}}
