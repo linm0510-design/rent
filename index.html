@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#173b32">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="收租管家">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <title>收租管家</title>
+  <style>
+    :root{--green:#173b32;--green2:#285b4d;--bg:#f4f6f3;--card:#fff;--text:#1c2924;--muted:#78847e;--line:#e8ede9;--orange:#d88738;--red:#c94b45;--blue:#4779a8}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px}
+    header{background:var(--green);color:white;padding:calc(16px + env(safe-area-inset-top)) 18px 18px;position:sticky;top:0;z-index:5}
+    header .top{display:flex;justify-content:space-between;align-items:center}header h1{font-size:21px;margin:0;font-weight:700}header small{opacity:.78}
+    main{max-width:760px;margin:0 auto;padding:16px 14px 100px}
+    .tabs{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:8px 4px calc(8px + env(safe-area-inset-bottom));z-index:10}
+    .tab{border:0;background:none;color:var(--muted);font-size:12px;padding:5px 8px;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:62px}.tab b{font-size:20px;font-weight:500}.tab.active{color:var(--green);font-weight:700}
+    .page{display:none}.page.active{display:block}.section-title{font-size:17px;font-weight:700;margin:18px 2px 10px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat,.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:14px;box-shadow:0 2px 8px #1b3b2b08}
+    .stat .label{font-size:12px;color:var(--muted)}.stat .value{font-size:23px;font-weight:750;margin-top:8px}.stat .hint{font-size:11px;color:var(--muted);margin-top:4px}
+    .card{margin-bottom:10px}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.title{font-weight:700;font-size:16px}.sub{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5}
+    .badge{font-size:11px;border-radius:20px;padding:4px 8px;background:#edf3ef;color:var(--green);white-space:nowrap}.badge.warn{background:#fff3e4;color:#a85d17}.badge.danger{background:#fdecea;color:var(--red)}.badge.blue{background:#eaf2fa;color:var(--blue)}
+    button,.btn{border:0;border-radius:11px;padding:11px 14px;background:var(--green);color:#fff;font-size:14px;font-weight:650;cursor:pointer}.btn.secondary,button.secondary{background:#edf2ef;color:var(--green)}button.danger{background:#fff0ef;color:var(--red)}button.small{padding:7px 10px;font-size:12px}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.empty{text-align:center;color:var(--muted);padding:30px 12px;background:white;border-radius:15px;border:1px dashed #d7e0da}
+    .toolbar{display:flex;justify-content:space-between;align-items:center;margin:10px 0 14px;gap:8px}.toolbar h2{margin:0;font-size:20px}
+    input,select,textarea{width:100%;padding:12px;border:1px solid #dce5df;border-radius:10px;background:#fff;font:inherit;color:var(--text);outline:none}textarea{min-height:72px;resize:vertical}label{display:block;font-size:13px;color:#52615a;margin:12px 0 6px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.full{grid-column:1/-1}
+    .modal{position:fixed;inset:0;background:#10251dcc;display:none;align-items:flex-end;justify-content:center;z-index:30}.modal.show{display:flex}.sheet{background:var(--bg);width:100%;max-width:680px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(22px + env(safe-area-inset-bottom))}.sheet-head{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:750}.close{background:#e8eeea;color:#385248;padding:7px 11px}
+    .notice{background:#fff8e9;border:1px solid #f3dfb9;color:#79521f;padding:12px;border-radius:12px;font-size:12px;line-height:1.6;margin:12px 0}
+    .muted{color:var(--muted)}.money{font-variant-numeric:tabular-nums}.listline{border-top:1px solid var(--line);padding-top:11px;margin-top:11px}
+    @media(min-width:650px){.modal{align-items:center}.sheet{border-radius:20px}.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  </style>
+</head>
+<body>
+<header><div class="top"><div><h1>收租管家</h1><small>家庭房屋 · 租约 · 收款管理</small></div><span id="storageState" class="badge">本机保存</span></div></header>
+<main>
+  <section id="home" class="page active">
+    <div class="section-title">账本概览</div>
+    <div class="grid">
+      <div class="stat"><div class="label">房屋总数</div><div class="value" id="sProperties">0</div><div class="hint">套</div></div>
+      <div class="stat"><div class="label">有效租约</div><div class="value" id="sLeases">0</div><div class="hint">份</div></div>
+      <div class="stat"><div class="label">本月应收</div><div class="value money" id="sDue">¥0</div><div class="hint">按应收日期统计</div></div>
+      <div class="stat"><div class="label">本月已收</div><div class="value money" id="sReceived">¥0</div><div class="hint">按到账日期统计</div></div>
+    </div>
+    <div class="section-title">待收提醒</div><div id="homeReminders"></div>
+    <div class="section-title">最近收款</div><div id="recentTransactions"></div>
+    <div class="notice">数据保存在当前手机/浏览器的本地存储中，不会自动上传云端，也不会自动同步到其他家庭成员的设备。请定期在「设置」中导出备份。</div>
+  </section>
+  <section id="properties" class="page">
+    <div class="toolbar"><h2>房屋管理</h2><button onclick="openPropertyForm()">＋ 新增房屋</button></div>
+    <div id="propertyList"></div>
+  </section>
+  <section id="leases" class="page">
+    <div class="toolbar"><h2>租约管理</h2><button onclick="openLeaseForm()">＋ 新增租约</button></div>
+    <div id="leaseList"></div>
+  </section>
+  <section id="payments" class="page">
+    <div class="toolbar"><h2>收租记录</h2><button onclick="openPaymentForm()">＋ 登记收款</button></div>
+    <div class="grid" style="margin-bottom:12px">
+      <div><label>显示状态</label><select id="paymentFilter" onchange="renderPayments()"><option value="all">全部</option><option value="unpaid">未结清</option><option value="paid">已结清</option><option value="overdue">已逾期</option></select></div>
+      <div><label>房屋</label><select id="paymentPropertyFilter" onchange="renderPayments()"><option value="all">全部房屋</option></select></div>
+    </div>
+    <div id="paymentList"></div>
+  </section>
+  <section id="settings" class="page">
+    <div class="toolbar"><h2>设置与备份</h2></div>
+    <div class="card"><div class="title">本地数据</div><div class="sub">数据存储在当前浏览器的 IndexedDB 中。清除 Safari 网站数据、卸载/清理浏览器或更换手机，可能导致数据丢失。</div><div class="actions"><button onclick="exportBackup()">导出完整备份</button><button class="secondary" onclick="document.getElementById('restoreFile').click()">导入备份</button><input id="restoreFile" type="file" accept=".json,application/json" hidden onchange="importBackup(event)"></div></div>
+    <div class="card"><div class="title">Excel / CSV 报表</div><div class="sub">可将当前账本的房屋、租约、应收和收款数据导出为 Excel 可打开的 CSV 文件。</div><div class="actions"><button class="secondary" onclick="exportCSV('properties')">房屋汇总</button><button class="secondary" onclick="exportCSV('leases')">租约明细</button><button class="secondary" onclick="exportCSV('dues')">应收明细</button><button class="secondary" onclick="exportCSV('transactions')">收款流水</button></div></div>
+    <div class="card"><div class="title">提醒说明</div><div class="sub">当前版本在打开 App 时计算到期和逾期事项，并在首页展示。后台定时推送、跨设备提醒将在后续版本评估。</div></div>
+    <div class="card"><div class="title">危险操作</div><div class="sub">清空当前手机上的全部账本数据。执行前请先导出备份。</div><div class="actions"><button class="danger" onclick="resetData()">清空本机数据</button></div></div>
+    <div class="sub" style="text-align:center;margin:20px 0">收租管家 Web 本地版 V2.1 · 数据仅保存在本机</div>
+  </section>
+</main>
+<nav class="tabs">
+  <button class="tab active" data-page="home" onclick="showPage('home',this)"><b>⌂</b>首页</button>
+  <button class="tab" data-page="properties" onclick="showPage('properties',this)"><b>⌂</b>房屋</button>
+  <button class="tab" data-page="leases" onclick="showPage('leases',this)"><b>▤</b>租约</button>
+  <button class="tab" data-page="payments" onclick="showPage('payments',this)"><b>￥</b>收租</button>
+  <button class="tab" data-page="settings" onclick="showPage('settings',this)"><b>⚙</b>设置</button>
+</nav>
+<div id="modal" class="modal" onclick="if(event.target===this)closeModal()"><div class="sheet"><div class="sheet-head"><span id="modalTitle">新增</span><button class="close" onclick="closeModal()">关闭</button></div><div id="modalBody"></div></div></div>
+<script src="./app.js"></script>
+</body></html>
