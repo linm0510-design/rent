@@ -1,7 +1,7 @@
 const DB_NAME="RentManagerLocalDB", DB_VERSION=1, STORE="ledger";
 let db, data={properties:[],tenants:[],leases:[],rules:[],dues:[],transactions:[],logs:[]};
 const $=id=>document.getElementById(id), uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
-const today=()=>new Date().toISOString().slice(0,10), money=n=>"¥"+(Number(n||0)/100).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2}), yuan=n=>(Number(n||0)/100).toFixed(2);
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}, money=n=>"¥"+(Number(n||0)/100).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2}), yuan=n=>(Number(n||0)/100).toFixed(2);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const dateText=s=>s?new Date(s+"T00:00:00").toLocaleDateString("zh-CN"):"—";
 function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB_NAME,DB_VERSION);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -18,6 +18,44 @@ function receivedFor(dueId){return data.transactions.filter(t=>t.dueId===dueId).
 function dueState(d){let got=receivedFor(d.id),lease=data.leases.find(l=>l.id===d.leaseId),rule=data.rules.find(r=>r.id===d.ruleId),cycle=Number(rule?.cycle||lease?.cycle||1),amount=d.amountIsCycleTotal?d.amount:d.amount*cycle,remain=amount-got;return {amount,got,remain,status:remain<=0?"paid":got>0?"partial":d.dueDate<today()?"overdue":d.dueDate===today()?"due":"upcoming"}}
 function propName(id){return data.properties.find(p=>p.id===id)?.name||"已删除房屋"}
 function genDues(lease,rule){let cursor=rule.firstDueDate,anchor=Number(cursor.slice(-2)),cycle=Number(rule.cycle),end=lease.endDate,guard=0;while(cursor<=end&&guard++<240){if(!data.dues.some(d=>d.leaseId===lease.id&&d.dueDate===cursor&&d.ruleId===rule.id))data.dues.push({id:uid(),leaseId:lease.id,ruleId:rule.id,dueDate:cursor,amount:rule.amount,note:""});cursor=addMonths(cursor,cycle,anchor)}}
+function isDueDateValidForRule(d,rule){
+  if(!rule)return true;
+  const cycle=Math.max(1,Number(rule.cycle)||1);
+  const anchorDate=rule.firstDueDate||rule.effectiveFrom;
+  if(!anchorDate)return true;
+  // Only later rule versions are restricted by effectiveFrom. The first rule
+  // may legitimately contain prepaid dues before the rule was entered.
+  const leaseRules=data.rules.filter(r=>r.leaseId===rule.leaseId)
+    .sort((a,b)=>(a.effectiveFrom||a.firstDueDate||"").localeCompare(b.effectiveFrom||b.firstDueDate||""));
+  const ruleIndex=leaseRules.findIndex(r=>r.id===rule.id);
+  const isFirstRule=ruleIndex===0;
+  if(!isFirstRule&&rule.effectiveFrom&&d.dueDate<rule.effectiveFrom)return false;
+  const nextRule=ruleIndex>=0?leaseRules[ruleIndex+1]:null;
+  const effectiveUntil=rule.effectiveUntil||nextRule?.effectiveFrom||nextRule?.firstDueDate;
+  if(effectiveUntil&&d.dueDate>=effectiveUntil)return false;
+  if(d.dueDate<anchorDate)return false;
+  let cursor=anchorDate,guard=0;
+  while(cursor<d.dueDate&&guard++<240)cursor=addMonths(cursor,cycle,Number(anchorDate.slice(-2)));
+  return cursor===d.dueDate;
+}
+function repairPastDuesFromRuleChanges(){
+  let removed=0;
+  data.dues=data.dues.filter(d=>{
+    const rule=data.rules.find(r=>r.id===d.ruleId);
+    if(!rule)return true;
+    // Never remove a due record with money received or one explicitly adjusted
+    // as a one-off cycle-total amount.
+    const hasReceipt=data.transactions.some(t=>t.dueId===d.id);
+    if(hasReceipt||d.amountIsCycleTotal)return true;
+    if(!isDueDateValidForRule(d,rule)){removed++;return false}
+    return true;
+  });
+  if(removed){
+    data.logs.unshift({id:uid(),date:new Date().toISOString(),action:`自动修复付款周期不匹配的应收记录：清理${removed}条未收款错误记录`});
+    data.logs=data.logs.slice(0,500);
+  }
+  return removed;
+}
 function openPropertyForm(id){let p=data.properties.find(x=>x.id===id)||{};openModal(id?"编辑房屋":"新增房屋",`<form id="propertyForm"><label>房屋名称 / 地址 *</label><input name="name" required value="${esc(p.name||"")}" placeholder="例如：A区1栋1201室"><div class="form-grid"><div><label>面积（㎡）</label><input name="area" type="number" step="0.1" value="${p.area||""}"></div><div><label>户型</label><input name="layout" value="${esc(p.layout||"")}" placeholder="例如：三室两厅"></div></div><label>备注</label><textarea name="note">${esc(p.note||"")}</textarea><div class="actions"><button>保存</button>${id?`<button type="button" class="danger" onclick="deleteProperty('${id}')">删除</button>`:""}</div></form>`);
 $("propertyForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target),obj={id:id||uid(),name:f.get("name").trim(),area:Number(f.get("area")||0),layout:f.get("layout"),note:f.get("note"),updatedAt:new Date().toISOString()};if(id)Object.assign(p,obj);else data.properties.push(obj);closeModal();await save(id?"修改房屋":"新增房屋")}}
 function deleteProperty(id){if(data.leases.some(l=>l.propertyId===id)){alert("该房屋已有租约，请先处理租约后再删除。");return}if(confirm("确定删除这套房屋？")){data.properties=data.properties.filter(p=>p.id!==id);closeModal();save("删除房屋")}}
@@ -58,21 +96,27 @@ function openLeaseForm(id, presetPropertyId=null){
       let old=data.leases.find(x=>x.id===id);
       if(!old){alert("找不到这份租约，可能已被删除。");return}
       const oldRule=data.rules.filter(r=>r.leaseId===id).slice(-1)[0];
-      const financialChanged=!oldRule||oldRule.cycle!==cycle||oldRule.amount!==rent||oldRule.firstDueDate!==firstDue||
+      // The lease's original firstDueDate is historical information. Do not treat it as a
+      // changed rule every time the lease is edited.
+      const financialChanged=!oldRule||oldRule.cycle!==cycle||oldRule.amount!==rent||
         old.startDate!==start||old.endDate!==end;
       Object.assign(old,obj);
       if(financialChanged){
-        // Keep every historical/paid/partially-paid due. Remove only future dues with no linked receipt.
+        const effectiveDate=today();
+        // Keep all paid/partially-paid records and genuine historical dues.
+        // Remove only future, unpaid dues from the previous rule version.
         data.dues=data.dues.filter(d=>{
           if(d.leaseId!==id)return true;
           const hasReceipt=data.transactions.some(t=>t.dueId===d.id);
-          return hasReceipt || d.dueDate<today();
+          return hasReceipt || d.dueDate<effectiveDate;
         });
-        // Close the previous rule for history, then append a new rule version.
-        if(oldRule)oldRule.effectiveUntil=today();
-        const rule={id:uid(),leaseId:id,cycle,amount:rent,firstDueDate:firstDue,effectiveFrom:today()};
+        // New payment terms start on the date the user changes the lease,
+        // not on the original contract/first-payment date.
+        if(oldRule)oldRule.effectiveUntil=effectiveDate;
+        const rule={id:uid(),leaseId:id,cycle,amount:rent,firstDueDate:effectiveDate,effectiveFrom:effectiveDate};
         data.rules.push(rule);
         genDues(old,rule);
+        repairPastDuesFromRuleChanges();
       }
       closeModal();await save("修改租约及付款规则");return;
     }
@@ -99,7 +143,7 @@ function deleteLease(id){
 }
 function openPaymentForm(dueId){let due=data.dues.find(d=>d.id===dueId);let open=data.dues.filter(d=>dueState(d).remain>0);if(!open.length){alert("目前没有待收款项。");return}openModal("登记收款",`<form id="payForm"><label>对应应收款 *</label><select name="dueId">${open.map(d=>`<option value="${d.id}" ${d.id===dueId?"selected":""}>${esc(propName(data.leases.find(l=>l.id===d.leaseId)?.propertyId))} · ${esc(data.leases.find(l=>l.id===d.leaseId)?.tenantName||"")} · ${dateText(d.dueDate)} · 剩余 ${money(dueState(d).remain)}</option>`).join("")}</select><label>本次到账金额（元）*</label><input name="amount" type="number" min="0.01" step="0.01" required><label>到账日期</label><input name="date" type="date" value="${today()}"><label>备注</label><textarea name="note"></textarea><div class="actions"><button>确认收款</button></div></form>`);
 $("payForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target),amt=Math.round(Number(f.get("amount"))*100);if(amt<=0)return;data.transactions.push({id:uid(),dueId:f.get("dueId"),amount:amt,date:f.get("date"),note:f.get("note")});closeModal();await save("登记收款")}}
-function adjustDue(id){let d=data.dues.find(x=>x.id===id);openModal("临时调整本期应收",`<form id="adjustForm"><label>新的应收日期</label><input name="date" type="date" value="${d.dueDate}"><label>新的应收金额（元）</label><input name="amount" type="number" min="0.01" step="0.01" value="${yuan(dueState(d).amount)}"><label>备注</label><textarea name="note">${esc(d.note||"")}</textarea><div class="actions"><button>保存本期调整</button></div></form>`);$("adjustForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target);d.dueDate=f.get("date");d.amount=Math.round(Number(f.get("amount"))*100);d.amountIsCycleTotal=true;d.note=f.get("note");closeModal();await save("临时调整应收")}}
+function adjustDue(id){let d=data.dues.find(x=>x.id===id);openModal("临时调整本期应收",`<form id="adjustForm"><label>新的应收日期</label><input name="date" type="date" value="${d.dueDate}"><label>新的应收金额（元）</label><input name="amount" type="number" min="0.01" step="0.01" value="${yuan(dueState(d).amount)}"><label>备注</label><textarea name="note">${esc(d.note||"")}</textarea><div class="actions"><button>保存本期调整</button></div></form>`);$("adjustForm").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target);d.dueDate=f.get("date");d.amount=Math.round(Number(f.get("amount"))*100);d.amountIsCycleTotal=true;d.manualAdjustment=true;d.note=f.get("note");closeModal();await save("临时调整应收")}}
 function renderHome(){let now=today(),month=now.slice(0,7),dues=data.dues.filter(d=>d.dueDate.startsWith(month)),tx=data.transactions.filter(t=>t.date.startsWith(month));$("sProperties").textContent=data.properties.length;$("sLeases").textContent=data.leases.filter(activeLease).length;$("sDue").textContent=money(dues.reduce((sum,d)=>sum+dueState(d).amount,0));$("sReceived").textContent=money(tx.reduce((s,t)=>s+t.amount,0));
 let pending=data.dues.map(d=>({d,...dueState(d)})).filter(x=>x.remain>0).sort((a,b)=>a.d.dueDate.localeCompare(b.d.dueDate)).slice(0,8);
 $("homeReminders").innerHTML=pending.length?pending.map(x=>`<div class="card"><div class="row"><div><div class="title">${esc(propName(data.leases.find(l=>l.id===x.d.leaseId)?.propertyId))}</div><div class="sub">${esc(data.leases.find(l=>l.id===x.d.leaseId)?.tenantName||"")} · 应收 ${dateText(x.d.dueDate)}</div></div><span class="badge ${x.status==="overdue"?"danger":x.status==="due"?"warn":""}">${x.status==="overdue"?"逾期":x.status==="due"?"今日到期":"待收"}</span></div><div class="row listline"><b>剩余 ${money(x.remain)}</b><button class="small" onclick="openPaymentForm('${x.d.id}')">登记收款</button></div></div>`).join(""):`<div class="empty">目前没有待收款项</div>`;
@@ -116,5 +160,5 @@ async function importBackup(e){let file=e.target.files[0];if(!file)return;try{le
 function csvCell(v){return '"'+String(v??"").replace(/"/g,'""')+'"'}
 function exportCSV(kind){let rows=[],name=kind; if(kind==="properties"){rows=[["房屋","面积㎡","户型","备注"],...data.properties.map(p=>[p.name,p.area,p.layout,p.note])];name="房屋汇总"}if(kind==="leases"){rows=[["房屋","租客","电话","开始日期","结束日期","每期租金元","押金元","周期（月）"],...data.leases.map(l=>[propName(l.propertyId),l.tenantName,l.phone,l.startDate,l.endDate,yuan(l.rent),yuan(l.deposit),l.cycle])];name="租约明细"}if(kind==="dues"){rows=[["房屋","租客","应收日期","本期应收元","已收元","剩余元","备注"],...data.dues.map(d=>{let l=data.leases.find(x=>x.id===d.leaseId),s=dueState(d);return [propName(l?.propertyId),l?.tenantName,d.dueDate,yuan(s.amount),yuan(s.got),yuan(Math.max(0,s.remain)),d.note]})];name="应收明细"}if(kind==="transactions"){rows=[["房屋","租客","到账日期","到账金额元","备注"],...data.transactions.map(t=>{let d=data.dues.find(x=>x.id===t.dueId),l=data.leases.find(x=>x.id===d?.leaseId);return [propName(l?.propertyId),l?.tenantName,t.date,yuan(t.amount),t.note]})];name="收款流水"}download(name+"_"+today()+".csv","\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n"),"text/csv;charset=utf-8")}
 async function resetData(){if(!confirm("确定清空本机全部房屋、租约、应收和收款数据？此操作无法撤销。"))return;data={properties:[],tenants:[],leases:[],rules:[],dues:[],transactions:[],logs:[]};await dbPut();renderAll();alert("本机账本已清空")}
-async function init(){try{db=await openDB();let saved=await dbGet();if(saved)data=saved;else await dbPut();renderAll();if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{})}catch(e){alert("本地数据库初始化失败："+e.message)}}
+async function init(){try{db=await openDB();let saved=await dbGet();if(saved)data=saved;else await dbPut();const repaired=repairPastDuesFromRuleChanges();if(repaired)await dbPut();renderAll();if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{})}catch(e){alert("本地数据库初始化失败："+e.message)}}
 init();
