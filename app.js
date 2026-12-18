@@ -49,7 +49,7 @@ function openLeaseForm(id, presetPropertyId=null){
       firstDue=f.get("firstDueDate")||start, cycle=Number(f.get("cycle")),
       rent=Math.round(Number(f.get("rent"))*100);
     if(end<start){alert("租约结束日期不能早于开始日期");return}
-    if(firstDue<start){alert("首次应收日期不能早于租约开始日期");return}
+    
     if(!Number.isFinite(rent)||rent<=0){alert("请输入有效的租金金额");return}
     const obj={propertyId:f.get("propertyId"),tenantName:f.get("tenant").trim(),phone:f.get("phone"),
       startDate:start,endDate:end,rent,deposit:Math.round(Number(f.get("deposit")||0)*100),
