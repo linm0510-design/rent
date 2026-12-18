@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#173b32">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="收租管家">
+  <meta name="apple-mobile-web-app-title" content="收租宝">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <title>收租管家</title>
+  <title>收租宝</title>
   <style>
     :root{--green:#173b32;--green2:#285b4d;--bg:#f4f6f3;--card:#fff;--text:#1c2924;--muted:#78847e;--line:#e8ede9;--orange:#d88738;--red:#c94b45;--blue:#4779a8}
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px}
@@ -34,7 +34,7 @@
   </style>
 </head>
 <body>
-<header><div class="top"><div><h1>收租管家</h1><small>家庭房屋 · 租约 · 收款管理</small></div><span id="storageState" class="badge">本机保存</span></div></header>
+<header><div class="top"><div><h1>收租宝</h1><small>家庭房屋 · 租约 · 收款管理</small></div><span id="storageState" class="badge">本机保存</span></div></header>
 <main>
   <section id="home" class="page active">
     <div class="section-title">账本概览</div>
@@ -68,9 +68,10 @@
     <div class="toolbar"><h2>设置与备份</h2></div>
     <div class="card"><div class="title">本地数据</div><div class="sub">数据存储在当前浏览器的 IndexedDB 中。清除 Safari 网站数据、卸载/清理浏览器或更换手机，可能导致数据丢失。</div><div class="actions"><button onclick="exportBackup()">导出完整备份</button><button class="secondary" onclick="document.getElementById('restoreFile').click()">导入备份</button><input id="restoreFile" type="file" accept=".json,application/json" hidden onchange="importBackup(event)"></div></div>
     <div class="card"><div class="title">Excel / CSV 报表</div><div class="sub">可将当前账本的房屋、租约、应收和收款数据导出为 Excel 可打开的 CSV 文件。</div><div class="actions"><button class="secondary" onclick="exportCSV('properties')">房屋汇总</button><button class="secondary" onclick="exportCSV('leases')">租约明细</button><button class="secondary" onclick="exportCSV('dues')">应收明细</button><button class="secondary" onclick="exportCSV('transactions')">收款流水</button></div></div>
+    <div class="card"><div class="title">合同参考</div><div class="sub">这里保存了你提供的《房屋租赁契约》，签订租约时可随时打开查看。PDF 适合手机阅读，原始 Word 文件也一并保留。</div><div class="actions"><a class="btn" href="./assets/contract-reference.pdf" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">查看合同（PDF）</a><a class="btn secondary" href="./assets/contract-reference-original.doc" download="房屋租赁契约.doc" style="text-decoration:none;display:inline-block">下载原始 Word</a></div><div class="sub">说明：这是合同参考模板，签署前请根据实际租赁情况核对并填写。</div></div>
     <div class="card"><div class="title">提醒说明</div><div class="sub">当前版本在打开 App 时计算到期和逾期事项，并在首页展示。后台定时推送、跨设备提醒将在后续版本评估。</div></div>
     <div class="card"><div class="title">危险操作</div><div class="sub">清空当前手机上的全部账本数据。执行前请先导出备份。</div><div class="actions"><button class="danger" onclick="resetData()">清空本机数据</button></div></div>
-    <div class="sub" style="text-align:center;margin:20px 0">收租管家 Web 本地版 V2.1 · 数据仅保存在本机</div>
+    <div class="sub" style="text-align:center;margin:20px 0">收租宝 Web 本地版 V2.4.1 · 数据仅保存在本机</div>
   </section>
 </main>
 <nav class="tabs">

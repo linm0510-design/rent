@@ -1,6 +1,6 @@
 {
-  "name": "收租管家",
-  "short_name": "收租管家",
+  "name": "收租宝",
+  "short_name": "收租宝",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
