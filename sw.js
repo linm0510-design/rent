@@ -1,4 +1,4 @@
-const CACHE="rent-manager-local-v28";
+const CACHE="rent-manager-local-v29";
 const ASSETS=["./","./index.html","./app.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./assets/contract-reference.pdf","./assets/contract-reference-original.doc"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
