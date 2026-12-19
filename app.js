@@ -20,7 +20,16 @@ function propName(id){return data.properties.find(p=>p.id===id)?.name||"已删�
 const PROPERTY_COLORS=["#4F86C6","#36A18B","#D58A45","#9A75C8","#D36F78","#6D9B59","#4F9FAE","#B18B55","#7D83B8","#C078A5"];
 function pickPropertyColor(){const used=new Set(data.properties.map(p=>p.color).filter(Boolean));const available=PROPERTY_COLORS.filter(c=>!used.has(c));return available.length?available[Math.floor(Math.random()*available.length)]:PROPERTY_COLORS[Math.floor(Math.random()*PROPERTY_COLORS.length)]}
 function propertyColor(id){return data.properties.find(p=>p.id===id)?.color||"#4F86C6"}
-function genDues(lease,rule){let cursor=rule.firstDueDate,anchor=Number(cursor.slice(-2)),cycle=Number(rule.cycle),end=lease.endDate,guard=0;while(cursor<=end&&guard++<240){if(!data.dues.some(d=>d.leaseId===lease.id&&d.dueDate===cursor&&d.ruleId===rule.id))data.dues.push({id:uid(),leaseId:lease.id,ruleId:rule.id,dueDate:cursor,amount:rule.amount,note:""});cursor=addMonths(cursor,cycle,anchor)}}
+function genDues(lease,rule){
+  let cursor=rule.firstDueDate,anchor=Number(cursor.slice(-2)),cycle=Math.max(1,Number(rule.cycle)||1),end=lease.endDate,guard=0;
+  if(rule.effectiveUntil&&rule.effectiveUntil<end)end=rule.effectiveUntil;
+  // Lease end and rule end are exclusive boundaries: never create a due on the end date.
+  while(cursor<end&&guard++<240){
+    if(!data.dues.some(d=>d.leaseId===lease.id&&d.dueDate===cursor&&d.ruleId===rule.id))
+      data.dues.push({id:uid(),leaseId:lease.id,ruleId:rule.id,dueDate:cursor,amount:rule.amount,note:""});
+    cursor=addMonths(cursor,cycle,anchor);
+  }
+}
 function isDueDateValidForRule(d,rule){
   if(!rule)return true;
   const cycle=Math.max(1,Number(rule.cycle)||1);
@@ -29,13 +38,14 @@ function isDueDateValidForRule(d,rule){
   // Only later rule versions are restricted by effectiveFrom. The first rule
   // may legitimately contain prepaid dues before the rule was entered.
   const leaseRules=data.rules.filter(r=>r.leaseId===rule.leaseId)
-    .sort((a,b)=>(a.effectiveFrom||a.firstDueDate||"").localeCompare(b.effectiveFrom||b.firstDueDate||""));
+    .sort((a,b)=>(a.firstDueDate||a.effectiveFrom||"").localeCompare(b.firstDueDate||b.effectiveFrom||""));
   const ruleIndex=leaseRules.findIndex(r=>r.id===rule.id);
   const isFirstRule=ruleIndex===0;
   if(!isFirstRule&&rule.effectiveFrom&&d.dueDate<rule.effectiveFrom)return false;
   const nextRule=ruleIndex>=0?leaseRules[ruleIndex+1]:null;
   const effectiveUntil=rule.effectiveUntil||nextRule?.effectiveFrom||nextRule?.firstDueDate;
   if(effectiveUntil&&d.dueDate>=effectiveUntil)return false;
+  const lease=data.leases.find(l=>l.id===d.leaseId);if(lease&&d.dueDate>=lease.endDate)return false;
   if(d.dueDate<anchorDate)return false;
   let cursor=anchorDate,guard=0;
   while(cursor<d.dueDate&&guard++<240)cursor=addMonths(cursor,cycle,Number(anchorDate.slice(-2)));
@@ -79,9 +89,9 @@ function openLeaseForm(id, presetPropertyId=null){
       <div><label>付款周期</label><select name="cycle"><option value="1">每月</option><option value="2">每2个月</option><option value="3">每3个月</option><option value="6">每6个月</option><option value="12">每12个月</option></select></div>
       <div><label>首次应收日期</label><input name="firstDueDate" type="date" required value="${l.firstDueDate||l.startDate||today()}"></div>
     </div>
-    ${id?`<label>本次付款规则生效日期</label><input name="effectiveDate" type="date" required value="${today()}"><div class="sub">例如从7月1日起改为每月付款，请选择7月1日。该日期及之后未收款的旧周期应收会取消并重新生成。</div>`:""}
+    ${id?`<label>本次付款规则生效日期</label><input name="effectiveDate" type="date" required value="${today()}"><div class="sub">例如从7月1日起改为每月付款，请选择7月1日。该日期及之后的旧周期应收计划会全部替换为新周期；已有收款流水会保留并计入新计划。</div>`:""}
     <label>备注</label><textarea name="note">${esc(l.note||"")}</textarea>
-    ${id?'<div class="notice">保存修改后：已收款、部分收款和历史应收记录保留；尚未收款的未来应收计划会按新租金、周期和日期重新生成。旧付款规则保留作历史追溯。</div>':""}
+    ${id?'<div class="notice">保存修改后：生效日期之前的历史应收保留；生效日期及之后的旧应收计划全部重建。已有收款流水会迁移到新周期对应应收中，不会丢失。</div>':""}
     <div class="actions"><button>${id?"保存租约修改":"保存租约并生成应收"}</button>${id?`<button type="button" class="danger" onclick="deleteLease('${id}')">删除租约</button>`:""}</div>
   </form>`);
   $("leaseForm").elements.cycle.value=String(l.cycle||1);
@@ -92,7 +102,7 @@ function openLeaseForm(id, presetPropertyId=null){
       effectiveDate=f.get("effectiveDate")||today(),
       rent=Math.round(Number(f.get("rent"))*100);
     if(end<start){alert("租约结束日期不能早于开始日期");return}
-    if(id&&(effectiveDate<start||effectiveDate>end)){alert("付款规则生效日期必须在租约开始和结束日期之间");return}
+    if(id&&(effectiveDate<start||effectiveDate>=end)){alert("付款规则生效日期必须在租约开始日期（含）和结束日期（不含）之间");return}
     
     if(!Number.isFinite(rent)||rent<=0){alert("请输入有效的租金金额");return}
     const obj={propertyId:f.get("propertyId"),tenantName:f.get("tenant").trim(),phone:f.get("phone"),
@@ -101,36 +111,54 @@ function openLeaseForm(id, presetPropertyId=null){
     if(id){
       let old=data.leases.find(x=>x.id===id);
       if(!old){alert("找不到这份租约，可能已被删除。");return}
-      const oldRule=data.rules.filter(r=>r.leaseId===id).slice(-1)[0];
-      // The lease's original firstDueDate is historical information. Do not treat it as a
-      // changed rule every time the lease is edited.
-      const financialChanged=!oldRule||oldRule.cycle!==cycle||oldRule.amount!==rent||
-        old.startDate!==start||old.endDate!==end;
+      const leaseRules=data.rules.filter(r=>r.leaseId===id)
+        .sort((a,b)=>(a.firstDueDate||a.effectiveFrom||"").localeCompare(b.firstDueDate||b.effectiveFrom||""));
+      const previousRule=leaseRules.filter(r=>(r.firstDueDate||r.effectiveFrom||"")<effectiveDate).slice(-1)[0];
+      const financialChanged=!leaseRules.length||leaseRules[leaseRules.length-1].cycle!==cycle||
+        leaseRules[leaseRules.length-1].amount!==rent||old.startDate!==start||old.endDate!==end;
       Object.assign(old,obj);
       if(financialChanged){
-        // Use the date the user selected (not today's date). This supports
-        // correcting a rule from a specific historical transition date.
-        // Remove old-rule unpaid dues on/after that date, even if the date is
-        // already in the past. Preserve every due with a receipt for audit.
-        data.dues=data.dues.filter(d=>{
-          if(d.leaseId!==id)return true;
-          const hasReceipt=data.transactions.some(t=>t.dueId===d.id);
-          const oldRuleDue=d.ruleId===oldRule?.id;
-          return hasReceipt || !oldRuleDue || d.dueDate<effectiveDate;
-        });
-        // New payment terms start on the date the user changes the lease,
-        // not on the original contract/first-payment date.
-        if(oldRule)oldRule.effectiveUntil=effectiveDate;
+        // Rebuild the entire schedule from the selected effective date.
+        // Keep all earlier dues as history; remove every old schedule item on/after
+        // the boundary, regardless of which old rule version created it.
+        const removedDueIds=new Set(data.dues
+          .filter(d=>d.leaseId===id&&d.dueDate>=effectiveDate)
+          .map(d=>d.id));
+        data.dues=data.dues.filter(d=>!(d.leaseId===id&&d.dueDate>=effectiveDate));
+
+        // Discard later rule versions so a backdated correction cannot leave
+        // overlapping rules. Earlier rules remain for historical traceability.
+        data.rules=data.rules.filter(r=>r.leaseId!==id||
+          (r.firstDueDate||r.effectiveFrom||"")<effectiveDate);
+        if(previousRule)previousRule.effectiveUntil=effectiveDate;
+
         const rule={id:uid(),leaseId:id,cycle,amount:rent,firstDueDate:effectiveDate,effectiveFrom:effectiveDate};
         data.rules.push(rule);
         genDues(old,rule);
+
+        // Preserve real cash receipts: move transactions from replaced future dues
+        // onto the newly generated period that contains their receipt date.
+        const newDues=data.dues.filter(d=>d.leaseId===id&&d.ruleId===rule.id)
+          .sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+        const nextDueDate=(due)=>newDues.find(d=>d.dueDate>due.dueDate)?.dueDate||old.endDate;
+        for(const tx of data.transactions){
+          if(!removedDueIds.has(tx.dueId))continue;
+          let targetDate=tx.date||effectiveDate;
+          if(targetDate<effectiveDate)targetDate=effectiveDate;
+          let target=newDues.find(d=>d.dueDate<=targetDate&&targetDate<nextDueDate(d));
+          if(!target)target=newDues[0];
+          if(target)tx.dueId=target.id;
+        }
+        // Any removed due with no migrated receipt is now gone; no orphaned
+        // transactions are created. Existing receipts remain attached to the
+        // replacement schedule and are reflected in its outstanding balance.
         repairPastDuesFromRuleChanges();
       }
       closeModal();await save("修改租约及付款规则");return;
     }
     const objNew={id:uid(),...obj};
     data.leases.push(objNew);
-    const rule={id:uid(),leaseId:objNew.id,cycle,amount:rent,firstDueDate:firstDue,effectiveFrom:today()};
+    const rule={id:uid(),leaseId:objNew.id,cycle,amount:rent,firstDueDate:firstDue,effectiveFrom:firstDue};
     data.rules.push(rule);genDues(objNew,rule);
     closeModal();await save("新增租约");
   };
